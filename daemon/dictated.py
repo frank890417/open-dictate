@@ -381,7 +381,7 @@ def _prompt_token_len(text: str) -> int:
     return int(len(text) * 1.3) + 1
 
 
-def build_whisper_prompt(lex, with_seed: bool = True) -> str:
+def build_whisper_prompt(lex, with_seed: bool = True, extra: tuple | list = ()) -> str:
     """詞表在前、風格種子在尾，整串控制在 PROMPT_TOKEN_BUDGET 內（v0.6.0）。
 
     詞序＝核心詞 → 生態系優先詞 → 詞庫專名（_canonical 優先）；預算不夠時從後面擠掉。
@@ -392,7 +392,7 @@ def build_whisper_prompt(lex, with_seed: bool = True) -> str:
     pool: list[str] = []
     seen: set[str] = set()
     names = [t.strip() for t in lex.build_initial_prompt(max_chars=600).split(",")]
-    for t in (*PROMPT_CORE_TERMS, *DICTATE_PRIORITY_TERMS.split("、"), *names):
+    for t in (*extra, *PROMPT_CORE_TERMS, *DICTATE_PRIORITY_TERMS.split("、"), *names):
         t = t.strip()
         if t and t not in seen:
             seen.add(t)
@@ -1085,6 +1085,27 @@ class ResultStore:
 # ---------------------------------------------------------------------------
 # no_speech 判定
 # ---------------------------------------------------------------------------
+# 單一請求的額外熱詞（transcribe 的 "hotwords" 欄位）：只影響帶了它的那一句。
+# 上限擋掉誤送的大清單（詞越多，熱詞唸回的風險越高、whisper 的預算越不夠）。
+REQUEST_HOTWORDS_MAX = 40
+REQUEST_HOTWORD_CHARS = 40
+_HOTWORD_BAD = re.compile(r"[、，,。\x00-\x1f]")   # 這些是清單分隔符，混進詞裡會拆壞清單
+
+
+def request_hotwords(value) -> list[str]:
+    """請求帶來的熱詞 → 乾淨、去重的 list。格式不對的項目丟掉；整欄不是 list 就當沒帶。"""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for t in value:
+        if not isinstance(t, str):
+            continue
+        t = t.strip()
+        if t and len(t) <= REQUEST_HOTWORD_CHARS and not _HOTWORD_BAD.search(t) and t not in out:
+            out.append(t)
+    return out[:REQUEST_HOTWORDS_MAX]
+
+
 def _content_chars(text: str) -> str:
     """去掉標點/空白/符號/控制字元，只留字母數字（含 CJK）。"""
     return "".join(ch for ch in text if unicodedata.category(ch)[0] not in ("P", "Z", "S", "C"))
@@ -1617,14 +1638,28 @@ class DictationDaemon:
             req_model = (model or router.main) if router is not None else None
             main_kind = asr_engine.spec(req_model)["kind"] if router is not None else "whisper"
             # 提示詞＝whisper 的 initial_prompt；熱詞＝Qwen3-ASR 的詞表（同一批專名）。ASR_PROMPT=none 兩者都不給。
+            #    請求帶 "hotwords" 時，這一句用自己的一份清單（額外詞排最前）；daemon 的共用清單不動。
+            extra = request_hotwords(req.get("hotwords")) if ASR_PROMPT != "none" else []
+            full_prompt = getattr(self, "initial_prompt", None)
+            short_prompt = getattr(self, "initial_prompt_short", full_prompt)
+            word_list = getattr(self, "hotwords", None)
+            echo_index = getattr(self, "echo_index", None)
+            if extra:
+                word_list = list(dict.fromkeys([*extra, *(word_list or [])]))
+                if main_kind == "whisper":
+                    full_prompt = build_whisper_prompt(self.lex, extra=extra)
+                    short_prompt = build_whisper_prompt(self.lex, with_seed=False, extra=extra)
+                    echo_index = prompt_echo_index(short_prompt.rstrip("。").split("、"))
+                else:                       # 唸回防護要對著實際送出去的那份清單認
+                    echo_index = prompt_echo_index(word_list)
             hotwords = None
             if ASR_PROMPT == "none":
                 prompt0 = None
             elif main_kind == "whisper":
-                prompt0 = getattr(self, "initial_prompt_short", self.initial_prompt) if short else self.initial_prompt
+                prompt0 = short_prompt if short else full_prompt
             else:
                 prompt0 = None
-                hotwords = getattr(self, "hotwords", None)
+                hotwords = word_list
             route: dict = {}
             if router is None:
                 import mlx_whisper
@@ -1654,13 +1689,13 @@ class DictationDaemon:
                                     if router is not None else None)
                 return {"ok": False, "error": "asr_failed"}
             raw = (result.get("text") or "").strip()
-            deloop, deloop_why = self._clean_asr(result, getattr(self, "echo_index", None))
+            deloop, deloop_why = self._clean_asr(result, echo_index)
 
             # -- 換 prompt 重試（v0.6.0，見 asr_output_anomalous 註解）；沒給 prompt 就沒得換
             retry_tag = raw_first = None
             if prompt0 is not None and not short and asr_output_anomalous(deloop, adur, gate_voiced):
                 deadline = t_mono0 + shell_deadline_s(dur)
-                for tag, alt in (("short_prompt", getattr(self, "initial_prompt_short", None)),
+                for tag, alt in (("short_prompt", short_prompt),
                                  ("no_prompt", None)):
                     if deadline - time.monotonic() < (adur or 0) * ASR_RETRY_RTF_BUDGET + 1.0:
                         log_line(f"🔁 ASR 異常但距殼逾時不足，不重試（{dur}s）")
@@ -1670,7 +1705,7 @@ class DictationDaemon:
                     except Exception as e:  # noqa: BLE001 — 重試失敗就用第一次的結果
                         log_line(f"⚠️ asr retry failed: {e!r}")
                         break
-                    d2, w2 = self._clean_asr(r2, getattr(self, "echo_index", None))
+                    d2, w2 = self._clean_asr(r2, echo_index)
                     log_line(f"🔁 ASR 異常（{len(_content_chars(deloop))} 字／{dur}s，{deloop_why}）"
                              f"→ 換 {tag} 重解 → {len(_content_chars(d2))} 字")
                     if not asr_output_anomalous(d2, adur, gate_voiced):
@@ -1689,6 +1724,8 @@ class DictationDaemon:
             if router is not None:
                 diag.update({"uid": uid, "asr_mode": mode or getattr(self, "mode", None),
                              **{k: route.get(k) for k in ROUTE_LOG_FIELDS}})
+            if extra:
+                diag["extra_hotwords"] = len(extra)
             if redo_of:                   # 重轉的那一列：原句的 uid（統計時別算成新的一句）
                 diag["redo_of"] = redo_of
             if req.get("tag"):            # 測試／重放送進來的句子自己標記，log 讀者分得出來（殼不送）
