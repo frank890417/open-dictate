@@ -108,6 +108,11 @@ final class MeetingDetectorTests: XCTestCase {
         XCTAssertEqual(prompts(&d, seconds: 205...260, tab: .meetingSite), [205])
     }
 
+    /// 走 app 自己的 dlsym 路徑：找不到函式會回 0，Safari 開會就認不到
+    func testResponsiblePIDResolvesOnThisSystem() {
+        XCTAssertGreaterThan(MeetingDetector.responsiblePID(for: getpid()), 0)
+    }
+
     func testTabKind() {
         func kind(_ s: String) -> MeetingDetector.TabKind { MeetingDetector.tabKind(for: URL(string: s)) }
         XCTAssertEqual(kind("https://dashboard.cheyuwu.com/talk"), .ownSite)
