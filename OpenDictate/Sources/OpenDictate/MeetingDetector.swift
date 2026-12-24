@@ -33,8 +33,11 @@ final class MeetingDetector {
         var ownerPID: pid_t = 0
     }
 
+    /// 桌面版 Muse 的代號，只寫在這裡：正式版與並存試裝的 2.0（Muse 2）。
+    static let museBundleIDs: Set<String> = ["com.cheyuwu.muse.desktop", "com.cheyuwu.muse.desktop.next"]
+
     /// 這些 App 收音一律不算通話：桌面版 Muse（跟 Muse 說話）。
-    static let neverMeetingOwners: Set<String> = ["com.cheyuwu.muse.desktop"]
+    static let neverMeetingOwners = museBundleIDs
 
     /// 一個正在收音的行程算哪個會議 App；nil＝不算。
     /// WebKit 輔助行程（com.apple.WebKit.*）自己不代表任何 App，看主人：Safari 的算 Safari，別的 App 內嵌網頁照主人判。

@@ -40,7 +40,7 @@ final class HotkeyMonitor {
 
     /// 前景是桌面版 Muse、而且裝著的那一版宣告自己會接 fn（舊版沒宣告 → 照舊聽寫，不會變成按了沒反應）。
     static func wantsFn(bundleID: String?, infoPlist: [String: Any]?) -> Bool {
-        bundleID == "com.cheyuwu.muse.desktop" && infoPlist?["MuseFnTalkToggle"] as? Bool == true
+        bundleID.map(MeetingDetector.museBundleIDs.contains) == true && infoPlist?["MuseFnTalkToggle"] as? Bool == true
     }
 
     static func frontmostAppWantsFn() -> Bool {

@@ -129,6 +129,19 @@ final class MeetingDetectorTests: XCTestCase {
         XCTAssertFalse(HotkeyMonitor.wantsFn(bundleID: nil, infoPlist: nil))
     }
 
+    /// 1.5 與並存的 2.0 都認；fn 給哪一個看誰在前景，所以一次只有一個接
+    func testBothMuseDesktopIDs() {
+        let yes: [String: Any] = ["MuseFnTalkToggle": true]
+        for id in ["com.cheyuwu.muse.desktop", "com.cheyuwu.muse.desktop.next"] {
+            XCTAssertTrue(HotkeyMonitor.wantsFn(bundleID: id, infoPlist: yes), id)
+            XCTAssertFalse(HotkeyMonitor.wantsFn(bundleID: id, infoPlist: [:]), id)
+            let web = MeetingDetector.InputClient(bundleID: "com.apple.WebKit.GPU", pid: 2, ownerBundleID: id, ownerPID: 1)
+            XCTAssertNil(MeetingDetector.meetingAppName(for: web), id)
+            XCTAssertNil(MeetingDetector.meetingAppName(for: MeetingDetector.InputClient(bundleID: id, pid: 1)), id)
+        }
+        XCTAssertFalse(HotkeyMonitor.wantsFn(bundleID: "com.cheyuwu.muse.desktop.test", infoPlist: yes))
+    }
+
     func testFnPassThroughKeepsAnOngoingDictationEnding() {
         let monitor = HotkeyMonitor()
         var front = false, downs = 0, ups = 0
