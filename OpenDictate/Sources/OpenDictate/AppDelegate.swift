@@ -27,7 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let statusController = StatusItemController()
     private let hotkeyMonitor = HotkeyMonitor()
-    private let fnSwallow = FnSwallowTap()
     private let recorder = AudioRecorder()
     private let hud = RecordingHUD()
     private let meetingDetector = MeetingDetector()
@@ -73,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeyMonitor.onUp = { [weak self] in self?.pttReleased() }
         hotkeyMonitor.onCancel = { [weak self] in self?.pttCancelled() }
         hotkeyMonitor.start()
-        fnSwallow.start()
         InsertionTracker.shared.start()
 
         recorder.onLevel = { [weak self] level in self?.hud.updateLevel(level) }

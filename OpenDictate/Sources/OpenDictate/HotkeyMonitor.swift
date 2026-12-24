@@ -43,20 +43,11 @@ final class HotkeyMonitor {
         bundleID == "com.cheyuwu.muse.desktop" && infoPlist?["MuseFnTalkToggle"] as? Bool == true
     }
 
-    /// 這一版 Muse 會聽我們的通知 → fn 整個吃掉（不跳表情面板）。舊版沒宣告就照舊穿過去讓它自己聽。
-    static func swallowsFn(bundleID: String?, infoPlist: [String: Any]?) -> Bool {
-        wantsFn(bundleID: bundleID, infoPlist: infoPlist) && infoPlist?["MuseFnViaDictate"] as? Bool == true
-    }
-
-    static func frontmostAppWantsFn() -> Bool { frontmost(wantsFn) }
-    static func frontmostAppSwallowsFn() -> Bool { frontmost(swallowsFn) }
-
-    private static func frontmost(_ rule: (String?, [String: Any]?) -> Bool) -> Bool {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.cheyuwu.muse.desktop",
-              let url = app.bundleURL else { return false }
+    static func frontmostAppWantsFn() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, let url = app.bundleURL else { return false }
         // 每次讀檔：Bundle 會快取舊版的 Info.plist
         let plist = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
-        return rule(app.bundleIdentifier, plist)
+        return wantsFn(bundleID: app.bundleIdentifier, infoPlist: plist)
     }
 
     private var kind: Kind = .fn

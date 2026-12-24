@@ -145,44 +145,4 @@ final class MeetingDetectorTests: XCTestCase {
         monitor.keyChanged(down: true, as: .rightOption)
         XCTAssertEqual(downs, 2)
     }
-
-    private func fn(_ s: inout FnSwallow, _ down: Bool, _ t: Double, key: UInt16 = 63, mods: Bool = false,
-                    front: Bool = true, typed: Bool = false) -> [Bool] {
-        let r = s.flagsChanged(keyCode: key, fn: down, otherModifiers: mods, at: t, frontWants: { front }, otherInputSince: { _ in typed })
-        return [r.consume, r.tap]
-    }
-
-    func testFnTapInMuseIsSwallowedAndReported() {
-        var s = FnSwallow()
-        XCTAssertEqual(fn(&s, true, 1), [true, false])
-        XCTAssertEqual(fn(&s, false, 1.2), [true, true])
-    }
-
-    func testFnCombosHoldsAndOtherAppsAreNotTaps() {
-        var s = FnSwallow()
-        _ = fn(&s, true, 1)
-        XCTAssertEqual(fn(&s, false, 1.2, typed: true), [true, false])          // fn＋方向鍵
-        _ = fn(&s, true, 2)
-        XCTAssertEqual(fn(&s, false, 3), [true, false])                          // 按太久
-        _ = fn(&s, true, 4)
-        XCTAssertEqual(fn(&s, true, 4.1, key: 55, mods: true), [false, false])   // 別的修飾鍵照傳
-        XCTAssertEqual(fn(&s, false, 4.2), [true, false])
-        XCTAssertEqual(fn(&s, true, 5, front: false), [false, false])            // 別的 App：完全不碰
-        XCTAssertEqual(fn(&s, false, 5.1), [false, false])                       // 放開時切到 Muse 也照傳
-    }
-
-    func testALostReleaseDoesNotSwallowTheNextAppsRelease() {
-        var s = FnSwallow()
-        _ = fn(&s, true, 1)                                                       // 在 Muse 按下，放開漏掉了
-        XCTAssertEqual(fn(&s, true, 9, front: false), [false, false])
-        XCTAssertEqual(fn(&s, false, 11, front: false), [false, false])          // 聽寫收得到放開
-    }
-
-    func testOnlyAMuseThatListensGetsItsFnSwallowed() {
-        let old: [String: Any] = ["MuseFnTalkToggle": true]
-        let new: [String: Any] = ["MuseFnTalkToggle": true, "MuseFnViaDictate": true]
-        XCTAssertFalse(HotkeyMonitor.swallowsFn(bundleID: "com.cheyuwu.muse.desktop", infoPlist: old))
-        XCTAssertTrue(HotkeyMonitor.swallowsFn(bundleID: "com.cheyuwu.muse.desktop", infoPlist: new))
-        XCTAssertFalse(HotkeyMonitor.swallowsFn(bundleID: "com.apple.Safari", infoPlist: new))
-    }
 }
