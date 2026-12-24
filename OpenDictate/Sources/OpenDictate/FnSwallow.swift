@@ -18,6 +18,7 @@ struct FnSwallow {
             return (false, false)
         }
         if fn {
+            downAt = nil      // 上一次的放開若漏掉，殘留狀態不能吃到這一次
             guard !otherModifiers, frontWants() else { return (false, false) }
             downAt = time
             dirty = false

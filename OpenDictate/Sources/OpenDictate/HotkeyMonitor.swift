@@ -52,7 +52,8 @@ final class HotkeyMonitor {
     static func frontmostAppSwallowsFn() -> Bool { frontmost(swallowsFn) }
 
     private static func frontmost(_ rule: (String?, [String: Any]?) -> Bool) -> Bool {
-        guard let app = NSWorkspace.shared.frontmostApplication, let url = app.bundleURL else { return false }
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.cheyuwu.muse.desktop",
+              let url = app.bundleURL else { return false }
         // 每次讀檔：Bundle 會快取舊版的 Info.plist
         let plist = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
         return rule(app.bundleIdentifier, plist)

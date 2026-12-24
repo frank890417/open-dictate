@@ -171,6 +171,13 @@ final class MeetingDetectorTests: XCTestCase {
         XCTAssertEqual(fn(&s, false, 5.1), [false, false])                       // 放開時切到 Muse 也照傳
     }
 
+    func testALostReleaseDoesNotSwallowTheNextAppsRelease() {
+        var s = FnSwallow()
+        _ = fn(&s, true, 1)                                                       // 在 Muse 按下，放開漏掉了
+        XCTAssertEqual(fn(&s, true, 9, front: false), [false, false])
+        XCTAssertEqual(fn(&s, false, 11, front: false), [false, false])          // 聽寫收得到放開
+    }
+
     func testOnlyAMuseThatListensGetsItsFnSwallowed() {
         let old: [String: Any] = ["MuseFnTalkToggle": true]
         let new: [String: Any] = ["MuseFnTalkToggle": true, "MuseFnViaDictate": true]
