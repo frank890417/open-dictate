@@ -85,7 +85,7 @@ enum ProbeCLI {
             if clients.isEmpty { print("沒有任何行程在用音訊輸入") }
             for c in clients {
                 let name = NSRunningApplication(processIdentifier: c.pid)?.localizedName ?? "?"
-                print("pid=\(c.pid) bundle=\(c.bundleID.isEmpty ? "（無）" : c.bundleID) app=\(name) meeting=\(MeetingDetector.meetingAppName(for: c.bundleID) ?? "否")")
+                print("pid=\(c.pid) bundle=\(c.bundleID.isEmpty ? "（無）" : c.bundleID) app=\(name) owner=\(c.ownerBundleID.isEmpty ? "?" : c.ownerBundleID) meeting=\(MeetingDetector.meetingAppName(for: c) ?? "否")")
             }
             return 0
         case "--probe-quiz":

@@ -35,6 +35,21 @@ final class HotkeyMonitor {
     var onUp: (() -> Void)?
     var onCancel: (() -> Void)?
 
+    /// 回 true＝這一下 fn 是前景 App 自己要用的（桌面版 Muse 的連續說話），不開始聽寫。
+    var frontAppWantsFn: () -> Bool = HotkeyMonitor.frontmostAppWantsFn
+
+    /// 前景是桌面版 Muse、而且裝著的那一版宣告自己會接 fn（舊版沒宣告 → 照舊聽寫，不會變成按了沒反應）。
+    static func wantsFn(bundleID: String?, infoPlist: [String: Any]?) -> Bool {
+        bundleID == "com.cheyuwu.muse.desktop" && infoPlist?["MuseFnTalkToggle"] as? Bool == true
+    }
+
+    static func frontmostAppWantsFn() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication, let url = app.bundleURL else { return false }
+        // 每次讀檔：Bundle 會快取舊版的 Info.plist
+        let plist = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any]
+        return wantsFn(bundleID: app.bundleIdentifier, infoPlist: plist)
+    }
+
     private var kind: Kind = .fn
     private var globalMonitor: Any?
     private var localMonitor: Any?
@@ -99,7 +114,13 @@ final class HotkeyMonitor {
         case .rightOption:
             down = event.modifierFlags.contains(.option)
         }
+        keyChanged(down: down)
+    }
+
+    /// 熱鍵本身按下／放開。已經在聽寫中（isDown）的放開一律照常收尾，不管前景換成誰。
+    func keyChanged(down: Bool, as current: Kind? = nil) {
         if down && !isDown {
+            if (current ?? kind) == .fn && frontAppWantsFn() { return }
             isDown = true
             onDown?()
         } else if !down && isDown {

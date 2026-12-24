@@ -58,4 +58,86 @@ final class MeetingDetectorTests: XCTestCase {
         XCTAssertNil(d.feed(["Zoom", "Chrome"], at: t0.addingTimeInterval(30)))
         XCTAssertEqual(d.feed(["Zoom", "Chrome"], at: t0.addingTimeInterval(40)), "Chrome")
     }
+
+    // MARK: - 收音的是誰、連續多久（chief-1224-61）
+
+    private func client(_ bundle: String, owner: String) -> MeetingDetector.InputClient {
+        MeetingDetector.InputClient(bundleID: bundle, pid: 100, ownerBundleID: owner, ownerPID: 99)
+    }
+
+    func testWebKitHelpersAreJudgedByTheirOwner() {
+        let gpu = "com.apple.WebKit.GPU"
+        XCTAssertNil(MeetingDetector.meetingAppName(for: client(gpu, owner: "com.cheyuwu.muse.desktop")))
+        XCTAssertEqual(MeetingDetector.meetingAppName(for: client(gpu, owner: "com.apple.Safari")), "Safari")
+        XCTAssertNil(MeetingDetector.meetingAppName(for: client(gpu, owner: "com.apple.CoreSimulator.SimulatorTrampoline")))
+        XCTAssertNil(MeetingDetector.meetingAppName(for: client(gpu, owner: "")))
+        XCTAssertEqual(MeetingDetector.meetingAppName(for: client("us.zoom.xos", owner: "us.zoom.xos")), "Zoom")
+        XCTAssertEqual(MeetingDetector.meetingAppName(for: client("com.google.Chrome.helper", owner: "com.google.Chrome")), "Chrome")
+    }
+
+    /// 每 5 秒餵一次，回傳提醒發生在第幾秒
+    private func prompts(_ d: inout MeetingDetector.Debouncer, seconds: ClosedRange<Int>, app: String = "Chrome",
+                         tab: MeetingDetector.TabKind = .other, on: (Int) -> Bool = { _ in true }) -> [Int] {
+        stride(from: seconds.lowerBound, through: seconds.upperBound, by: 5).filter { t in
+            d.feed(on(t) ? [app] : [], at: Date(timeIntervalSince1970: Double(t)), tabs: on(t) ? [app: tab] : [:]) != nil
+        }
+    }
+
+    func testIntermittentDictationNeverAsks() {
+        var d = MeetingDetector.Debouncer.production
+        XCTAssertEqual(prompts(&d, seconds: 0...600, on: { $0 % 30 < 15 }), [])
+    }
+
+    func testContinuousCallAsksOncePerSegment() {
+        var d = MeetingDetector.Debouncer.production
+        XCTAssertEqual(prompts(&d, seconds: 0...300, app: "Zoom"), [45])
+        XCTAssertEqual(prompts(&d, seconds: 305...400, app: "Zoom", on: { $0 >= 335 }), [])     // 靜音 30 秒：同一段
+        XCTAssertEqual(prompts(&d, seconds: 405...600, app: "Zoom", on: { $0 >= 500 }), [545])  // 放掉超過一分鐘：新的一段
+    }
+
+    func testOneMissedSampleStillCountsAsContinuous() {
+        var d = MeetingDetector.Debouncer.production
+        XCTAssertEqual(prompts(&d, seconds: 0...60, on: { $0 != 20 }), [45])
+    }
+
+    func testDashboardTabIsQuietForTheWholeSegment() {
+        var d = MeetingDetector.Debouncer.production
+        XCTAssertEqual(prompts(&d, seconds: 0...20, tab: .ownSite), [])
+        XCTAssertEqual(prompts(&d, seconds: 25...200), [])                      // 切到別的分頁，還是同一段
+        XCTAssertNil(d.active(at: Date(timeIntervalSince1970: 200)))
+        XCTAssertEqual(prompts(&d, seconds: 205...260, tab: .meetingSite), [205])
+    }
+
+    func testTabKind() {
+        func kind(_ s: String) -> MeetingDetector.TabKind { MeetingDetector.tabKind(for: URL(string: s)) }
+        XCTAssertEqual(kind("https://dashboard.cheyuwu.com/talk"), .ownSite)
+        XCTAssertEqual(kind("https://meet.google.com/abc"), .meetingSite)
+        XCTAssertEqual(kind("https://us02web.zoom.us/wc/1"), .meetingSite)
+        XCTAssertEqual(kind("https://dashboard.cheyuwu.com.evil.test/"), .other)
+    }
+
+    func testFnGoesToMuseDesktopOnlyWhenItSaysItHandlesIt() {
+        let yes: [String: Any] = ["MuseFnTalkToggle": true]
+        XCTAssertTrue(HotkeyMonitor.wantsFn(bundleID: "com.cheyuwu.muse.desktop", infoPlist: yes))
+        XCTAssertFalse(HotkeyMonitor.wantsFn(bundleID: "com.cheyuwu.muse.desktop", infoPlist: [:]))
+        XCTAssertFalse(HotkeyMonitor.wantsFn(bundleID: "com.apple.Safari", infoPlist: yes))
+        XCTAssertFalse(HotkeyMonitor.wantsFn(bundleID: nil, infoPlist: nil))
+    }
+
+    func testFnPassThroughKeepsAnOngoingDictationEnding() {
+        let monitor = HotkeyMonitor()
+        var front = false, downs = 0, ups = 0
+        monitor.frontAppWantsFn = { front }
+        monitor.onDown = { downs += 1 }
+        monitor.onUp = { ups += 1 }
+        monitor.keyChanged(down: true, as: .fn)
+        front = true                                   // 聽寫中切到 Muse
+        monitor.keyChanged(down: false, as: .fn)
+        XCTAssertEqual([downs, ups], [1, 1])
+        monitor.keyChanged(down: true, as: .fn)        // 在 Muse 裡按 fn：不聽寫
+        monitor.keyChanged(down: false, as: .fn)
+        XCTAssertEqual([downs, ups], [1, 1])
+        monitor.keyChanged(down: true, as: .rightOption)
+        XCTAssertEqual(downs, 2)
+    }
 }

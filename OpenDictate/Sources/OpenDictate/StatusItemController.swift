@@ -212,7 +212,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, NSPopoverDelegate {
 
         hudMenuItem.target = self
         meetingDetectMenuItem.target = self
-        meetingDetectMenuItem.toolTip = "Zoom／Teams／Meet 等會議 App 用麥克風超過 20 秒，問一次要不要開會議錄音"
+        meetingDetectMenuItem.toolTip = "Zoom／Teams／Meet 等會議 App 連續用麥克風超過 45 秒，問一次要不要開會議錄音"
         menu.addItem(hudMenuItem)
         rawDiffMenuItem.target = self
         menu.addItem(rawDiffMenuItem)
